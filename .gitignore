@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env*
+!.env.example
+playwright-report/
+test-results/
+*.tsbuildinfo
+.idea/
+backups/
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+supabase/.temp/
+xj-backup-*.json

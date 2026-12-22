@@ -1,0 +1,51 @@
+import {test,expect} from '@playwright/test'
+import type {Page} from '@playwright/test'
+
+async function login(page:Page){
+ await page.goto('/sozlamalar')
+ await page.getByLabel('E-mail').fill(process.env.JOURNAL_TEST_EMAIL!)
+ await page.getByLabel('Parol').fill(process.env.JOURNAL_TEST_PASSWORD!)
+ await page.getByRole('button',{name:'Kirish',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Hisobdan chiqish'})).toBeVisible({timeout:40000})
+}
+test('guest document transfer, fresh-device restore and offline account edit',async({page,browser,context,baseURL})=>{
+ test.skip(!process.env.JOURNAL_TEST_EMAIL || !process.env.JOURNAL_TEST_PASSWORD,'Disposable confirmed account required')
+ test.setTimeout(120000)
+ const title='Import '+crypto.randomUUID()
+ await page.goto('/')
+ const goal='Maqsad '+crypto.randomUUID()
+ await page.goto('/maqsadlar')
+ await page.getByLabel('Yangi maqsad',{exact:true}).fill(goal)
+ await page.getByRole('button',{name:'Yangi maqsad qo‘shish'}).click()
+ await expect(page.getByLabel(goal)).toBeVisible()
+ await page.goto('/kundalik')
+ await page.getByRole('button',{name:'Yangi yozuv'}).click()
+ await page.getByLabel('Sarlavha').fill(title)
+ await page.getByLabel('Asosiy matn').fill('  first\n\n  ')
+ await page.locator('input[type=file]').setInputFiles({name:'proof.txt',mimeType:'text/plain',buffer:Buffer.from('bytes')})
+ await expect(page.getByRole('button',{name:'proof.txt'})).toBeVisible()
+ const path=new URL(page.url()).pathname+new URL(page.url()).search
+ await login(page)
+ await page.getByRole('button',{name:/hisobiga ko‘chirish/}).click()
+ await page.goto(path)
+ await expect(page.getByLabel('Sarlavha')).toHaveValue(title)
+ await context.setOffline(true)
+ await page.getByLabel('Asosiy matn').fill('  changed\n\n  ')
+ await expect(page.locator('.editor-top small')).toContainText('yuborish kutilmoqda')
+ await context.setOffline(false)
+ await expect(page.locator('.editor-top small')).toHaveText('Saqlandi',{timeout:40000})
+ const other=await browser.newContext({baseURL})
+ try {
+   const fresh=await other.newPage()
+   await login(fresh);await fresh.goto(path)
+   await expect(fresh.getByLabel('Asosiy matn')).toHaveValue('  changed\n\n  ',{timeout:30000})
+   await expect(fresh.getByRole('button',{name:'proof.txt'})).toBeVisible()
+   await fresh.goto('/maqsadlar')
+   await expect(fresh.getByLabel(goal)).toBeVisible({timeout:30000})
+   await fresh.goto('/sozlamalar')
+   await fresh.getByRole('button',{name:'Hisobdan chiqish'}).click()
+   await expect(fresh.getByRole('button',{name:'Kirish',exact:true})).toBeVisible()
+   await fresh.goto(path)
+   await expect(fresh.getByLabel('Sarlavha')).toHaveCount(0)
+ } finally {await other.close()}
+})
