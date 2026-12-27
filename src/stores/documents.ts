@@ -8,6 +8,7 @@ export function useDocuments(owner:Ref<string>, online:Ref<boolean>, ready:Ref<b
   const channel = new BroadcastChannel('xj.workspace.changed')
   let readVersion = 0, retryDelay = 1500, timer:ReturnType<typeof setTimeout>
   const dirty = computed(()=>cache.value.some(row=>row.base !== row.revision))
+  let requested=false
   const documents = computed(() => {
     const index = new Map<string,Document>()
     for (const row of legacy.value) {
@@ -37,7 +38,9 @@ export function useDocuments(owner:Ref<string>, online:Ref<boolean>, ready:Ref<b
   }
   async function synchronize() {
     const user = owner.value
-    if (!ready.value || user==='guest' || !online.value || syncing.value) return
+    if (!ready.value || user==='guest' || !online.value) return
+    if(syncing.value){requested=true;return}
+    requested=false
     syncing.value = true
     try {
       await navigator.locks.request('xj.workspace.sync.'+user,async()=>{
@@ -48,7 +51,7 @@ export function useDocuments(owner:Ref<string>, online:Ref<boolean>, ready:Ref<b
         await refresh()
         if (failure.value.startsWith('Server')) failure.value=''
         channel.postMessage(user)
-        if (dirty.value) schedule()
+        if (dirty.value || requested) schedule()
       }
     } catch {
       if (user===owner.value) {
@@ -88,7 +91,11 @@ export function useDocuments(owner:Ref<string>, online:Ref<boolean>, ready:Ref<b
     channel.postMessage('guest')
     if (user===owner.value) await refresh()
   }
-  function reload() {void refresh().catch(()=>{failure.value='Qurilma bazasini ochib bo‘lmadi.'})}
+  function reload() {
+    if(!ready.value)return
+    const user=owner.value
+    void refresh().catch(()=>{if(user===owner.value)failure.value='Qurilma bazasini ochib bo‘lmadi.'})
+  }
   window.addEventListener('xj.workspace.upgrade-blocked',()=>{
     failure.value='Yangilash uchun boshqa ochiq Journal sahifalarini yoping.'
   })
@@ -100,5 +107,10 @@ export function useDocuments(owner:Ref<string>, online:Ref<boolean>, ready:Ref<b
   watch(online,connected=>{if(connected)schedule()})
   window.addEventListener('focus',()=>{reload(); schedule()})
   const status = computed(()=>failure.value || (writes.value?'Saqlanmoqda…':syncing.value?'Sinxronlanmoqda…':owner.value==='guest'?'Qurilmaga saqlandi':dirty.value?'Qurilmaga saqlandi · yuborish kutilmoqda':'Saqlandi'))
-  return {documents,guestCount,savePlanner,change,transfer,synchronize,loaded,status,failure,dirty}
+  async function afterRestore(){
+    channel.postMessage(owner.value)
+    await refresh()
+    schedule()
+  }
+  return {documents,guestCount,savePlanner,change,transfer,synchronize,loaded,status,failure,dirty,afterRestore,syncing}
 }

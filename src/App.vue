@@ -1,8 +1,8 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { PanelLeft, ChevronRight, Sun, Moon, Menu, X, BookOpen, HardDrive } from '@lucide/vue'
-import { groups } from './navigation'
+import { groups,mobilePages } from './navigation'
 import WorkspaceTools from './components/WorkspaceTools.vue'
 import { useJournal } from './stores/journal'
 const route=useRoute(), store=useJournal(), opened=ref(false)
@@ -33,5 +33,5 @@ const group=computed(()=>groups.find(g=>g.items.some(p=>p.path===route.path))?.t
 <div class="mode"><i></i>{{store.owner==='guest'?'Lokal rejim':'Shaxsiy hisob'}}</div></aside>
 <div class="workspace" :inert="opened"><header><div class="crumb"><button class="desk icon" aria-controls="sidebar" :aria-expanded="!collapsed" :aria-label="collapsed?'Menyuni kengaytirish':'Menyuni yig‘ish'" @click="collapsed=!collapsed"><PanelLeft :size="18"/></button><button ref="drawerToggle" class="mobile icon" aria-label="Menyu" aria-controls="sidebar" :aria-expanded="opened" @click="opened=!opened"><Menu :size="20"/></button><span>{{group}}</span><ChevronRight :size="14"/><strong>{{route.meta.title}}</strong></div>
 <div class="header-right"><WorkspaceTools><button class="icon" :aria-label="dark?'Yorug‘ mavzu':'Qorong‘i mavzu'" @click="dark=!dark"><component :is="dark?Sun:Moon" :size="18"/></button></WorkspaceTools></div></header>
-<main id="content" tabindex="-1"><div v-if="!store.online" class="notice" role="status"><HardDrive :size="16"/>Internet uzilgan. {{store.pending?'Serverga yuborilmagan yozuvlar bor.':'Yozuvlar qurilmada saqlanadi.'}}</div><div v-if="store.error" class="notice" role="alert">{{store.error}}<button aria-label="Xabarni yopish" @click="store.error=''"><X :size="16"/></button></div><RouterView/></main></div></div></template>
+<main id="content" tabindex="-1"><div v-if="!store.online" class="notice" role="status"><HardDrive :size="16"/>Internet uzilgan. {{store.pending?'Serverga yuborilmagan yozuvlar bor.':'Yozuvlar qurilmada saqlanadi.'}}</div><div v-if="store.error" class="notice" role="alert">{{store.error}}<button aria-label="Xabarni yopish" @click="store.error=''"><X :size="16"/></button></div><RouterView/></main><nav class="mobile-bottom" aria-label="Tezkor menyu"><RouterLink v-for="p in mobilePages" :key="p.path" :to="p.path"><component :is="p.icon" :size="21"/><span>{{p.path==='/'?'Bosh sahifa':p.path==='/oqish'?'Ta’lim':p.path==='/kalendar'?'Kalendar':p.title}}</span></RouterLink></nav></div></div></template>
 

@@ -1,5 +1,6 @@
 import { openDB, type DBSchema } from 'idb'
 import { cloud } from './supabase'
+import {validDoc} from './validation'
 
 import { blank } from './documentModel'
 import type { Cached, Content, Document } from './documentModel'
@@ -72,7 +73,7 @@ export async function replayPlanner(owner:string) {
       const docs=tx.objectStore('docs')
       const current=await docs.get([owner,id])
       const doc=current ?? blank('planner',id)
-      await docs.put({...doc,owner,revision,base:current?.base ?? null,
+      await docs.put({...doc,owner,revision,base:current?.base ?? null,sending:current?.sending,
         content:{...doc.content,title:key,body:value,updated}})
       await tx.objectStore('plannerImports').put({owner,key:source,value:revision})
     }
@@ -83,6 +84,41 @@ export async function replayPlanner(owner:string) {
 }
 export async function listDocs(owner:string) {
   return (await database()).getAllFromIndex('docs','owner',owner)
+}
+// Never replace an existing local revision, including pending offline edits.
+export async function restoreDocs(owner:string, docs:Document[], existing:Map<string,Document>){
+  const tx=(await database()).transaction('docs','readwrite')
+  let added=0, skipped=0, copies=0
+  try {
+    for(const row of await tx.store.index('owner').getAll(owner))existing.set(row.id,row)
+    const keys=new Set([...existing.values()].filter(d=>d.kind==='planner').map(d=>d.content.title))
+    const categories=new Map<string,string>()
+    const ordered=[...docs.filter(d=>d.kind==='category'),...docs.filter(d=>d.kind!=='category')]
+    for(const doc of ordered){
+      const {kind}=doc
+      const content={...doc.content,category:categories.get(doc.content.category)??doc.content.category}
+      const current=existing.get(doc.id)
+      if((kind==='planner' && keys.has(content.title)) ||
+          (current?.kind===kind && JSON.stringify(current.content)===JSON.stringify(content))){
+        skipped++
+        continue
+      }
+      const id=current?crypto.randomUUID():doc.id
+      if(current){
+        copies++
+        if(kind==='category')categories.set(doc.id,id)
+        if(kind!=='planner')content.title+=' (tiklangan nusxa)'
+      }
+      await tx.store.add({owner,id,kind,content,revision:crypto.randomUUID(),base:null})
+      added++
+    }
+    await tx.done
+    return {added,skipped,copies}
+  }catch(error){
+    try{tx.abort()}catch{}
+    await tx.done.catch(()=>{})
+    throw error
+  }
 }
 export async function writeDoc(owner:string, doc:Document, patch:Partial<Content>) {
   const tx = (await database()).transaction('docs','readwrite')
@@ -110,6 +146,9 @@ export async function moveGuest(owner:string) {
 
 type Remote = Pick<Cached,'id'|'revision'|'kind'|'content'>
 async function accept(owner:string, remote:Remote, sent?:Cached) {
+  if (!validDoc(remote) || !remote.revision || (sent && (sent.id!==remote.id || sent.kind!==remote.kind))) {
+    throw Error('Server hujjati formati mos kelmadi.')
+  }
   const tx = (await database()).transaction('docs','readwrite')
   const current = await tx.store.get([owner,remote.id])
   if (current && current.base !== current.revision) {
@@ -117,10 +156,10 @@ async function accept(owner:string, remote:Remote, sent?:Cached) {
       await tx.store.put({...current,base:remote.revision,sending:undefined})
     } else if (sent && current.base === sent.base && remote.revision !== current.base) {
       // Keep a separate editable copy of concurrent offline changes.
-      await tx.store.put({...current,id:current.revision,base:null,sending:undefined,content:{...current.content,title:current.kind==='planner'?current.content.title:current.content.title+' (mahalliy nusxa)'}})
+      await tx.store.add({...current,id:crypto.randomUUID(),base:null,sending:undefined,content:{...current.content,title:current.kind==='planner'?current.content.title:current.content.title+' (mahalliy nusxa)'}})
       await tx.store.put({...remote,owner,base:remote.revision})
     }
-  } else {
+  } else if (current?.revision !== remote.revision) {
     await tx.store.put({...remote,owner,base:remote.revision})
   }
   await tx.done

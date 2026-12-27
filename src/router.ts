@@ -9,10 +9,15 @@ const views = new Map([
 ])
 export const router = createRouter({history:createWebHistory(),routes:[
   ...pages.map(page => ({
-    path: page.path, meta: { title: page.title },
+    path: page.path, name: page.path, meta: { title: page.title },
     component: ['/kundalik','/oqish','/bilimlar'].includes(page.path) ? notebook : views.get(page.path) ?? Section
   })),
   {path:'/:pathMatch(.*)*',redirect:'/'}
 ]})
+router.beforeEach(to => {
+  if (typeof to.name === 'string' && to.path !== to.name) {
+    return { path: to.name, query: to.query, hash: to.hash, replace: true }
+  }
+})
 router.afterEach(to=>{document.title=String(to.meta.title)+' · Xurramov Journal'})
 

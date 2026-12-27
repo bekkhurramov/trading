@@ -10,7 +10,7 @@ export const routines = [
   ['morning','Ertalabki parvarish',''], ['evening','Kechki parvarish','']
 ] as const
 export type Item = { id:string, title:string, done:boolean }
-export function dateKey(d:Date) { return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-') }
+export { dateKey } from '../services/calendar'
 export const usePlanner = defineStore('planner', () => {
   const journal = useJournal()
   const records = computed(()=>{
@@ -37,7 +37,7 @@ export const usePlanner = defineStore('planner', () => {
   const work = computed(() => schedule.value[fields.value.season === 'summer' ? 1 : 0])
   const todaySchedule = computed(() => schedule.value.filter(r => r.time && (r.id !== 'work' && r.id !== 'summer' || r.id === work.value.id)))
   function items(group:string):Item[] {
-    return Object.entries(fields.value).filter(([key])=>key.startsWith(group+'.')).map(([id,value])=>({id,title:value.slice(1),done:value.startsWith('1')})).sort((a,b)=>a.id.localeCompare(b.id))
+    return Object.entries(fields.value).filter(([key,value])=>key.startsWith(group+'.') && /^[01].+/s.test(value)).map(([id,value])=>({id,title:value.slice(1),done:value.startsWith('1')})).sort((a,b)=>a.id.localeCompare(b.id))
   }
   function add(group:string,title:string) {
     return !!title.trim() && set(group+'.'+Date.now()+'.'+crypto.randomUUID(),'0'+title.trim())

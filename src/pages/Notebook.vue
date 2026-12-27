@@ -6,6 +6,7 @@ import {blank,finance,type Document,type DocKind} from '../services/documents'
 import {useJournal} from '../stores/journal'
 import DocumentEditor from '../components/DocumentEditor.vue'
 import Composer from '../components/Composer.vue'
+import GoalCards from '../components/GoalCards.vue'
 const route=useRoute(),router=useRouter(),store=useJournal()
 const kind=computed(()=>route.path==='/bilimlar'?'topic':route.path==='/oqish'?'course':'journal')
 const meta={
@@ -50,7 +51,7 @@ watch(()=>[route.path,store.owner],()=>{filter.value='';search.value='';trash.va
 <template><div class="notebook-page"><div class="page-intro"><div><h1>{{meta[kind].title}}</h1><p>{{active}} {{kind==='course'?'ta kurs va qayd':kind==='topic'?'ta mavzu':'ta yozuv'}}</p></div>
 <button v-if="!current" class="primary" :disabled="!store.loaded||!store.ready||creating" @click="create()"><Plus :size="16"/>{{meta[kind].add}}</button></div>
 <DocumentEditor v-if="current" :key="store.owner+current.id" :doc="current" :categories="categories" @close="open()"/>
-<template v-else><section class="card library-panel"><div class="library-toolbar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="Qidirish" placeholder="Qidirish…" type="search"></label>
+<template v-else><GoalCards v-if="kind==='course'&&!trash" :ids="['english','math','career','finance']" compact class="study-overview"/><section class="card library-panel"><div class="library-toolbar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="Qidirish" placeholder="Qidirish…" type="search"></label>
 <select v-if="kind!=='course'" v-model="filter" aria-label="Filtr"><option value="">Barchasi</option><template v-if="kind==='topic'"><option value=":favorite">Sevimlilar</option><option value=":mastered">O‘rganilgan</option><option v-for="[id,name] in names" :value="id" :key="id">{{name}}</option></template><option v-else v-for="tag in tags" :key="tag">{{tag}}</option></select>
 <button class="quiet" :aria-pressed="trash" @click="trash=!trash"><Trash2 :size="16"/>{{trash?'Faol yozuvlar':'Savat'}}</button>
 <button v-if="kind==='topic'" class="quiet" @click="categoryOpen=!categoryOpen"><FolderPlus :size="16"/>Kategoriya</button></div>

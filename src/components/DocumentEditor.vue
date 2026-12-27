@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {ref, watch} from 'vue'
+import {onUnmounted,ref, watch} from 'vue'
+import {onBeforeRouteLeave,onBeforeRouteUpdate} from 'vue-router'
 import {ArrowLeft, Paperclip, Download, X, Plus, CheckCheck} from '@lucide/vue'
 import {useJournal} from '../stores/journal'
 import {finance,type Document,type Content,type Attachment} from '../services/documents'
@@ -12,16 +13,54 @@ const form=ref(copy(props.doc.content)), fileError=ref(''), adding=ref(false)
 const fields = [{key:'goals',label:'Kunlik maqsadlar'},{key:'learned',label:'Bugun o‘rganganlarim'},
  {key:'mistakes',label:'Yo‘l qo‘ygan xatolarim'},{key:'mood',label:'Kayfiyat va hissiyotlar'},
  {key:'conclusions',label:'Muhim xulosalar'},{key:'tomorrow',label:'Ertangi reja'}] as const
-const unfinished=ref(0), failed=ref(false)
-watch(()=>props.doc.content,content=>{if(!unfinished.value && !failed.value)form.value=copy(content)})
-async function set<K extends keyof Content>(key:K,value:Content[K]){
- form.value[key]=value
- unfinished.value++
- const ok=await store.change(props.doc,failed.value ? copy(form.value) : {[key]:value})
- failed.value=!ok
- unfinished.value--
+const recoveryKey='xj.recovery.'+store.owner+'.'+props.doc.id
+const unfinished=ref(0), failed=ref(false), recovered=ref(false)
+try {
+ const saved=sessionStorage.getItem(recoveryKey)
+ if(saved){
+   form.value=JSON.parse(saved)
+   failed.value=recovered.value=true
+ }
+} catch {store.error='Vaqtinchalik nusxani ochib bo‘lmadi.'}
+function protect(){
+ try{sessionStorage.setItem(recoveryKey,JSON.stringify(form.value))}
+ catch{store.error='Vaqtinchalik nusxa saqlanmadi. Sahifani yopmasdan matnni nusxalang.'}
 }
-async function retry(){failed.value=!await store.change(props.doc,copy(form.value))}
+function beforeUnload(e:BeforeUnloadEvent){
+ if(unfinished.value || failed.value || adding.value){e.preventDefault();e.returnValue=''}
+}
+window.addEventListener('beforeunload',beforeUnload)
+onUnmounted(()=>window.removeEventListener('beforeunload',beforeUnload))
+let queue=Promise.resolve()
+async function canLeave(){
+ await queue
+ if(!failed.value && !unfinished.value && !adding.value)return true
+ store.error='Saqlash tugamadi. Sahifadan chiqishdan oldin saqlashni qayta urining yoki matnni nusxalang.'
+ return false
+}
+onBeforeRouteLeave(canLeave)
+onBeforeRouteUpdate(canLeave)
+watch(()=>props.doc.content,content=>{if(!unfinished.value && !failed.value)form.value=copy(content)})
+function persist(patch:Partial<Content>){
+ const snapshot=copy(form.value), owner=store.owner, doc=props.doc
+ protect()
+ unfinished.value++
+ queue=queue.then(async()=>{
+   const ok=owner===store.owner && await store.change(doc,failed.value ? snapshot : patch)
+   failed.value=!ok
+   unfinished.value--
+   if(ok && !unfinished.value){
+     recovered.value=false
+     try{sessionStorage.removeItem(recoveryKey)}catch{}
+   }
+ })
+ return queue
+}
+function set<K extends keyof Content>(key:K,value:Content[K]){
+ form.value[key]=value
+ return persist({[key]:value})
+}
+function retry(){return persist(copy(form.value))}
 const newId=()=>crypto.randomUUID()
 const value=(event:Event)=>(event.target as HTMLInputElement).value
 function progress(){const lessons=form.value.lessons;return lessons.length?Math.round(100*lessons.filter(l=>l.done).length/lessons.length):0}
@@ -46,7 +85,8 @@ function download(file:Attachment){
 </script>
 <template><section class="card doc-editor" spellcheck="false" autocorrect="off" autocapitalize="off">
 <div class="editor-top"><button class="quiet" @click="emit('close')"><ArrowLeft :size="16"/>Ro‘yxatga</button><small role="status"><CheckCheck :size="15"/>{{unfinished?'Saqlanmoqda…':store.status}}</small></div>
-<button v-if="failed" class="quiet" @click="retry">Saqlashni qayta urinish</button>
+<p v-if="failed" role="alert">{{recovered?'Vaqtinchalik nusxa tiklandi. Saqlashdan oldin tekshiring.':'O‘zgarishlar saqlanmadi. Qurilmada bo‘sh joyni tekshiring.'}}</p>
+<button v-if="failed" class="quiet" :disabled="!!unfinished" @click="retry">Saqlashni qayta urinish</button>
 <label class="field"> {{doc.kind==='course'?'Kurs nomi':'Sarlavha'}}<input class="title-field" :value="form.title" @input="set('title',value($event))" placeholder="Nomsiz"></label>
 <div v-if="doc.kind==='journal'" class="form-grid">
 <label class="field">Sana va vaqt<input type="datetime-local" :value="form.date" @input="set('date',value($event))"></label>

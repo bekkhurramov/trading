@@ -40,9 +40,13 @@ export const useJournal = defineStore('journal', () => {
   }
 
   let sessionVersion = 0
+  let retry:ReturnType<typeof setTimeout> | undefined
+  let delay=1500
+  const syncError='Sinxronlash tugamadi. Mahalliy nusxa saqlangan. Sozlamalarda qayta urining.'
   async function sync() {
     if (owner.value === 'guest' || !online.value || busy.value) return
     const user = owner.value, scope = prefix.value, version = sessionVersion
+    clearTimeout(retry)
     busy.value = true
     try {
       do {
@@ -58,8 +62,14 @@ export const useJournal = defineStore('journal', () => {
         for (const row of remote) keepEntry(localStorage,scope,row)
         refresh()
       } while (pending.value && online.value)
+      delay=1500
+      if(error.value===syncError)error.value=''
     } catch {
-      if (version === sessionVersion) error.value = 'Sinxronlash tugamadi. Mahalliy nusxa saqlangan. Sozlamalarda qayta urining.'
+      if (version === sessionVersion){
+        error.value=syncError
+        if(online.value)retry=setTimeout(()=>void sync(),delay)
+        delay=Math.min(delay*2,60000)
+      }
     } finally { if (version === sessionVersion) busy.value = false }
   }
 
@@ -90,17 +100,19 @@ export const useJournal = defineStore('journal', () => {
       return true
     } catch { error.value = 'Saqlash tugamadi. Qurilma xotirasini tekshiring.'; return false }
   }
-  hydrate()
+  if(!cloud)hydrate()
   cloud?.auth.onAuthStateChange((_event,session) => {
-    const next = session?.user.id ?? 'guest'
-    if (next !== owner.value) {
+    const next = session?.user.is_anonymous ? 'guest' : session?.user.id ?? 'guest'
+    if (!ready.value || next !== owner.value) {
+      clearTimeout(retry)
+      delay=1500
       sessionVersion++
       owner.value = next
       rows.value = []; drafts.value = {journal:'',study:''}; error.value = ''; pending.value = false
       available.value = 0; busy.value = false; failed.value = {journal:false,study:false}
       hydrate()
     }
-    email.value = session?.user.email ?? ''
+    email.value = next==='guest'?'':session?.user.email ?? ''
     ready.value = true
     setTimeout(() => void sync(),0)
   })
