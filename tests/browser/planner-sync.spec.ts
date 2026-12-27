@@ -9,6 +9,7 @@ test('legacy planner migration and fresh browser restore using a local API fixtu
   const email = 'planner@example.invalid'
   const rows = new Map<string,Pick<Cached,'id'|'revision'|'content'|'kind'> & {owner_id:string}>()
   const contexts:BrowserContext[]=[]
+  let loseResponse=false
   async function device(){
     const context=await browser.newContext({baseURL,serviceWorkers:'block'})
     contexts.push(context)
@@ -30,8 +31,11 @@ test('legacy planner migration and fresh browser restore using a local API fixtu
         const row=rows.get(url.searchParams.get('id')!.slice(3))
         if(!row||url.searchParams.get('revision')!=='eq.'+row.revision)return send([])
         Object.assign(row,request.postDataJSON())
+        if(loseResponse){loseResponse=false;return route.abort()}
         return send([row])
       }
+      const byId=url.searchParams.get('id')
+      if(byId?.startsWith('eq.'))return send(rows.get(byId.slice(3)))
       const cursor=url.searchParams.get('id')?.slice(3) ?? ''
       return send([...rows.values()].filter(r=>r.id>cursor).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,16))
     })
@@ -56,7 +60,7 @@ test('legacy planner migration and fresh browser restore using a local API fixtu
       return image
     })
     await first.reload()
-    await expect(first.getByLabel('Vazifa sinovi')).toBeChecked()
+    await expect(first.getByLabel('Vazifa sinovi',{exact:true})).toBeChecked()
     await first.goto('/kundalik')
     await first.getByRole('button',{name:'Yangi yozuv'}).click()
     await first.getByLabel('Sarlavha').fill('Tiklash sinovi')
@@ -69,17 +73,46 @@ test('legacy planner migration and fresh browser restore using a local API fixtu
     const other=await device()
     await login(other)
     await other.goto('/')
-    await expect(other.getByLabel('Vazifa sinovi')).toBeChecked()
+    await expect(other.getByLabel('Vazifa sinovi',{exact:true})).toBeChecked()
     await expect(other.locator('.identity img')).toHaveAttribute('src',avatar)
-    await expect(other.locator('.figure').first()).toHaveText('09:15–18:15')
+    await other.goto('/ish')
+    await expect(other.getByText('09:15–18:15',{exact:true})).toBeVisible()
     await other.goto('/maqsadlar')
-    await expect(other.getByLabel('Kitob o‘qish')).not.toBeChecked()
-    await other.getByLabel('Kitob o‘qish').check()
+    await expect(other.getByLabel('Kitob o‘qish',{exact:true})).not.toBeChecked()
+    await other.getByLabel('Kitob o‘qish',{exact:true}).check()
     await expect.poll(()=>[...rows.values()].find(r=>r.content.title==='goal.fixture')?.content.body).toBe('1Kitob o‘qish')
     await other.goto(editor)
     await expect(other.getByLabel('Asosiy matn')).toHaveValue('  Kundalik matni  ')
     await first.goto('/maqsadlar')
-    await expect(first.getByLabel('Kitob o‘qish')).toBeChecked()
+    await expect(first.getByLabel('Kitob o‘qish',{exact:true})).toBeChecked()
+    // A committed update whose response is lost must not erase a newer edit.
+    const note=()=>[...rows.values()].find(r=>r.kind==='journal')!
+    loseResponse=true
+    await other.getByLabel('Asosiy matn').fill('Birinchi tahrir')
+    await expect.poll(()=>note().content.body).toBe('Birinchi tahrir')
+    await other.getByLabel('Asosiy matn').fill('Keyingi tahrir')
+    await expect.poll(()=>note().content.body,{timeout:15000}).toBe('Keyingi tahrir')
+    await expect(other.locator('.editor-top small')).toHaveText('Saqlandi')
+    expect(rows.size).toBe(6)
+    // A different revision on the other device must keep both documents.
+    await other.context().setOffline(true)
+    await other.getByLabel('Asosiy matn').fill('Mahalliy tahrir')
+    await expect(other.locator('.editor-top small')).toContainText('yuborish kutilmoqda')
+    note().revision=crypto.randomUUID()
+    note().content.body='Boshqa qurilma'
+    await other.context().setOffline(false)
+    await expect.poll(()=>[...rows.values()].filter(r=>r.kind==='journal').map(r=>r.content.body).sort(),{timeout:15000})
+      .toEqual(['Boshqa qurilma','Mahalliy tahrir'])
+    await other.goto('/kalendar?date=2027-01-04&view=day')
+    await other.getByRole('checkbox',{name:'Ingliz tili — bajarildi'}).check()
+    await expect.poll(()=>[...rows.values()].find(r=>r.content.title==='routine.done.2027-01-04.english')?.content.body).toBe('1')
+    await first.goto('/kalendar?date=2027-01-04&view=day')
+    await expect(first.getByRole('checkbox',{name:'Ingliz tili — bajarildi'})).toBeChecked()
+    await other.goto('/maqsadlar')
+    await other.getByLabel('Boshlang‘ich darajani aniqlash',{exact:true}).check()
+    await expect.poll(()=>[...rows.values()].find(r=>r.content.title==='goal2027.english.0')?.content.body).toBe('1')
+    await first.goto('/maqsadlar')
+    await expect(first.getByLabel('Boshlang‘ich darajani aniqlash',{exact:true})).toBeChecked()
   }finally{await Promise.all(contexts.map(c=>c.close()))}
 })
 
@@ -118,9 +151,9 @@ test('v1 database and legacy keys survive an interrupted migration and retry', a
   expect(await page.evaluate(()=>localStorage.getItem('xj.planner.guest.goal.old'))).toBe('0Avvalgi maqsad')
   await page.evaluate(()=>sessionStorage.removeItem('simulate-full'))
   await page.goto('/maqsadlar')
-  await expect(page.getByLabel('Avvalgi maqsad')).toBeVisible()
+  await expect(page.getByLabel('Avvalgi maqsad',{exact:true})).toBeVisible()
   await page.reload()
-  await expect(page.getByLabel('Avvalgi maqsad')).toHaveCount(1)
+  await expect(page.getByLabel('Avvalgi maqsad',{exact:true})).toHaveCount(1)
   await page.goto('/kundalik')
   await expect(page.getByText('Avvalgi kundalik',{exact:true})).toBeVisible()
 })

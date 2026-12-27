@@ -1,0 +1,65 @@
+import {expect,test} from '@playwright/test'
+import {readFile} from 'node:fs/promises'
+
+test('an unsuccessful edit survives blocked navigation and reload',async({page})=>{
+ await page.goto('/kundalik')
+ await page.getByText('Yangi yozuv',{exact:true}).click()
+ const body=page.getByLabel('Asosiy matn')
+ await body.waitFor()
+ await page.evaluate(()=>{
+   IDBObjectStore.prototype.put=()=>{throw new DOMException('Quota','QuotaExceededError')}
+ })
+ await body.fill('Saqlanmagan matn')
+ await page.getByText('Saqlashni qayta urinish').waitFor()
+ await page.locator('.editor-top button').click()
+ await expect(page.getByText(/Saqlash tugamadi/)).toBeVisible()
+ await expect(body).toHaveValue('Saqlanmagan matn')
+ page.once('dialog',d=>d.accept())
+ await page.reload()
+ await expect(body).toHaveValue('Saqlanmagan matn')
+ await page.getByText('Saqlashni qayta urinish').click()
+ await expect(page.locator('.editor-top small')).toHaveText('Qurilmaga saqlandi')
+ await page.reload()
+ await expect(body).toHaveValue('Saqlanmagan matn')
+})
+
+test('JSON restores into a fresh browser, preserves edits and rejects invalid files',async({page,browser,baseURL})=>{
+ await page.goto('/kundalik')
+ await page.getByText('Yangi yozuv',{exact:true}).click()
+ await page.getByLabel('Sarlavha').fill('Nusxa')
+ await page.getByLabel('Asosiy matn').fill('Izoh')
+ await expect(page.locator('.editor-top small')).toHaveText('Qurilmaga saqlandi')
+ const editor=page.url()
+ await page.goto('/sozlamalar')
+ const download=page.waitForEvent('download')
+ await page.getByText('JSON yuklab olish').click()
+ const data=await readFile(await (await download).path())
+ const parsed=JSON.parse(data.toString())
+ expect(parsed.docs).toHaveLength(1)
+ expect(parsed.docs[0].revision).toBeUndefined()
+ const other=await browser.newPage({baseURL})
+ try{
+  const load=async(buffer:Buffer)=>{
+   await other.goto('/sozlamalar')
+   await expect(other.getByText('JSON fayldan tiklash')).toBeEnabled()
+   await other.getByLabel('Zaxira fayli').setInputFiles({name:'backup.json',mimeType:'application/json',buffer})
+  }
+  other.on('dialog',d=>d.accept())
+  await load(Buffer.from(JSON.stringify({...parsed,owner:'another'})))
+  await expect(other.getByText(/Tiklab bo‘lmadi/)).toBeVisible()
+  await load(Buffer.from(JSON.stringify({...parsed,docs:[...parsed.docs,{}]})))
+  await expect(other.getByText(/Tiklab bo‘lmadi/)).toBeVisible()
+  await load(data)
+  await expect(other.getByText(/Qurilmaga 1 ta/)).toBeVisible()
+  await load(data)
+  await expect(other.getByText(/Qurilmaga 0 ta/)).toBeVisible()
+  await other.goto(editor)
+  await expect(other.getByLabel('Asosiy matn')).toHaveValue('Izoh')
+  await other.getByLabel('Asosiy matn').fill('Yangiroq')
+  await expect(other.locator('.editor-top small')).toHaveText('Qurilmaga saqlandi')
+  await load(data)
+  await expect(other.getByText(/1 ta alohida nusxa/)).toBeVisible()
+  await other.goto(editor)
+  await expect(other.getByLabel('Asosiy matn')).toHaveValue('Yangiroq')
+ }finally{await other.close()}
+})
